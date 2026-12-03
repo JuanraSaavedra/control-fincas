@@ -112,6 +112,7 @@ td.s{color:var(--stock);font-weight:600}
 .chk.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .envtag{display:inline-flex;align-items:center;gap:4px;background:var(--stock);color:#fff;border-radius:999px;font-size:12px;font-weight:700;padding:2px 10px;margin-left:8px;vertical-align:middle;font-family:'Barlow',system-ui,sans-serif;letter-spacing:0}
 .bd{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--stock);color:#fff;font-size:11px;font-weight:700;margin-left:4px;padding:0 5px;vertical-align:middle}
+.neg{font-size:.62em;font-weight:700;background:var(--stock);color:#fff;border-radius:6px;padding:1px 7px;margin-left:5px;vertical-align:middle;white-space:nowrap;letter-spacing:0}
 .tag{display:inline-block;font-size:11px;font-weight:600;background:var(--soft);color:var(--muted);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle}
 .tabs button[aria-current="page"]{color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}
 
@@ -270,8 +271,8 @@ async function pdfSummary(){
   doc.setFontSize(11);doc.text(c.name+' - '+showDate(today()),14,25);
   doc.setTextColor(90);doc.text(fl.length?fl.join('     '):'Todas las fincas y variedades',14,31);
   doc.setTextColor(20);
-  const T={kg:0,c:0,p:0,n:0};
-  const data=list.map(function(f){const t=totals(f);T.kg+=t.kg;T.c+=t.c;T.p+=t.p;T.n+=f.records.length;return {f:f,t:t}});
+  const T={kg:0,c:0,p:0,cn:0,pn:0,n:0};
+  const data=list.map(function(f){const t=totals(f);T.kg+=t.kg;T.c+=Math.max(0,t.c);T.p+=Math.max(0,t.p);T.cn+=Math.min(0,t.c);T.pn+=Math.min(0,t.p);T.n+=f.records.length;return {f:f,t:t}});
   let y=38;
   if(F.modo!=='envases'){
     doc.setFontSize(13);doc.text('Kilos',14,y+2);
@@ -287,8 +288,8 @@ async function pdfSummary(){
     doc.setFontSize(13);doc.text('Envases',14,y+2);
     doc.autoTable({startY:y+5,margin:{left:14,right:14},styles:{fontSize:10},headStyles:HEAD,footStyles:FOOT,
       head:[['Finca','Variedad','Stock cajas','Stock palet']],
-      body:data.map(d=>[d.f.name,d.f.variety||'',fmt(d.t.c),fmt(d.t.p)]),
-      foot:[['Total','',fmt(T.c),fmt(T.p)]],
+      body:data.map(d=>[d.f.name,d.f.variety||'',stk(d.t.c),stk(d.t.p)]),
+      foot:[['Total','',stkT(T.c,T.cn),stkT(T.p,T.pn)]],
       columnStyles:{2:{halign:'right'},3:{halign:'right'}}});
   }
   pageNumbers(doc);
@@ -301,12 +302,12 @@ function fincaPage(doc,f){
   const t=totals(f);
   doc.setTextColor(20);doc.setFontSize(18);doc.text(f.name,14,16);
   doc.setFontSize(11);doc.text((f.owner?'Propietario: '+f.owner+'  -  ':'')+(f.variety||'Sin variedad')+'  -  '+camp().name+'  -  '+(f.done?'Recolectada el '+showDate(f.doneDate):'En curso'),14,23);
-  doc.text('Kilos totales: '+fmt(t.kg,0)+'     Stock cajas: '+fmt(t.c)+'     Stock palet: '+fmt(t.p)+'     Último registro: '+(lastDate(f)?showDate(lastDate(f)):'sin registros'),14,30);
+  doc.text('Kilos totales: '+fmt(t.kg,0)+'     Stock cajas: '+stk(t.c)+'     Stock palet: '+stk(t.p)+'     Último registro: '+(lastDate(f)?showDate(lastDate(f)):'sin registros'),14,30);
   const recs=f.records.slice().sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')||(a.ts||0)-(b.ts||0));
   doc.autoTable({startY:35,margin:{left:10,right:10},styles:{fontSize:8,cellPadding:1.6,valign:'top'},headStyles:HEAD,footStyles:FOOT,
     head:[['Fecha','Matrícula','Cajas ent.','Palet ent.','Tara','Bruto','Cajas sal.','Palet sal.','Stock cajas','Stock palet','Neto kg','Observaciones']],
     body:recs.map(r=>[showDate(r.fecha),r.mat||'',fmt(num(r.ce)),fmt(num(r.pe)),fmt(num(r.tara),1),fmt(num(r.bruto),1),fmt(num(r.cs)),fmt(num(r.ps)),fmt(stockC(r)),fmt(stockP(r)),fmt(neto(r),0),r.obs||'']),
-    foot:[['Total','','','','','','','',fmt(t.c),fmt(t.p),fmt(t.kg,0),'']],
+    foot:[['Total','','','','','','','',stk(t.c),stk(t.p),fmt(t.kg,0),'']],
     columnStyles:{2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'},6:{halign:'right'},7:{halign:'right'},8:{halign:'right'},9:{halign:'right'},10:{halign:'right'},11:{cellWidth:60}}});
 }
 async function pdfFinca(){
@@ -322,13 +323,13 @@ async function pdfFincas(list,detail){
   const J=pdfLib();if(!J)return;
   if(!list.length){setStatus('No hay fincas seleccionadas');return}
   const doc=new J({unit:'mm',format:'a4',orientation:'landscape'});
-  const T={kg:0,c:0,p:0};
-  const body=list.map(function(f){const t=totals(f);T.kg+=t.kg;T.c+=t.c;T.p+=t.p;return [f.name,f.owner||'',f.variety||'',f.done?showDate(f.doneDate):'En curso',fmt(t.kg,0),fmt(t.c),fmt(t.p)]});
+  const T={kg:0,c:0,p:0,cn:0,pn:0};
+  const body=list.map(function(f){const t=totals(f);T.kg+=t.kg;T.c+=Math.max(0,t.c);T.p+=Math.max(0,t.p);T.cn+=Math.min(0,t.c);T.pn+=Math.min(0,t.p);return [f.name,f.owner||'',f.variety||'',f.done?showDate(f.doneDate):'En curso',fmt(t.kg,0),stk(t.c),stk(t.p)]});
   doc.setTextColor(20);doc.setFontSize(18);doc.text('Listado de fincas',14,16);
   doc.setFontSize(11);doc.text(camp().name+'  -  '+showDate(today())+'  -  '+list.length+(list.length===1?' finca':' fincas'),14,23);
   doc.autoTable({startY:29,margin:{left:14,right:14},styles:{fontSize:10},headStyles:HEAD,footStyles:FOOT,
     head:[['Finca','Propietario','Variedad','Fin recolección','Kilos totales','Stock cajas','Stock palet']],
-    body:body,foot:[['Total','','','',fmt(T.kg,0),fmt(T.c),fmt(T.p)]],
+    body:body,foot:[['Total','','','',fmt(T.kg,0),stkT(T.c,T.cn),stkT(T.p,T.pn)]],
     columnStyles:{4:{halign:'right'},5:{halign:'right'},6:{halign:'right'}}});
   if(detail){list.forEach(function(f){doc.addPage();fincaPage(doc,f)})}
   pageNumbers(doc);
@@ -381,9 +382,9 @@ async function exportXlsx(){
   if(!window.XLSX){setStatus('El generador de Excel no se ha cargado. Conecta a internet una vez y reintenta.');return}
   const c=camp(), r2=x=>Math.round(x*100)/100;
   const res=[['Finca','Variedad','Kilos totales','Stock cajas','Stock palet','Último registro']];
-  const T={kg:0,c:0,p:0};
-  c.fincas.forEach(function(f){const t=totals(f);T.kg+=t.kg;T.c+=t.c;T.p+=t.p;res.push([f.name,f.variety||'',r2(t.kg),t.c,t.p,lastDate(f)?showDate(lastDate(f)):''])});
-  res.push(['Total '+c.name,'',r2(T.kg),T.c,T.p,'']);
+  const T={kg:0,c:0,p:0,cn:0,pn:0};
+  c.fincas.forEach(function(f){const t=totals(f);T.kg+=t.kg;T.c+=Math.max(0,t.c);T.p+=Math.max(0,t.p);T.cn+=Math.min(0,t.c);T.pn+=Math.min(0,t.p);res.push([f.name,f.variety||'',r2(t.kg),stkX(t.c),stkX(t.p),lastDate(f)?showDate(lastDate(f)):''])});
+  res.push(['Total '+c.name,'',r2(T.kg),stkXT(T.c,T.cn),stkXT(T.p,T.pn),'']);
   const fin=[['Campaña','Finca','Variedad','Propietario','Estado','Fecha fin']];
   const reg=[['Campaña','Finca','Variedad','Propietario','Fecha','Matrícula','Cajas entrada','Palet entrada','Tara','Bruto','Cajas salida','Palet salida','Stock cajas','Stock palet','Peso neto kg','Observaciones']];
   S.campaigns.forEach(function(cp){
@@ -502,7 +503,7 @@ function neto(r){
 const stockC=r=>num(r.ce)-num(r.cs);
 const stockP=r=>num(r.pe)-num(r.ps);
 function totals(f){
-  return f.records.reduce((t,r)=>{t.kg+=neto(r);t.c+=stockC(r);t.p+=stockP(r);return t},{kg:0,c:0,p:0});
+  return f.records.reduce((t,r)=>{t.kg+=neto(r);t.c+=stockC(r);t.p+=stockP(r);return t},{kg:0,c:0,p:0,cn:0,pn:0});
 }
 
 /* ---------- vistas ---------- */
@@ -533,13 +534,19 @@ function campSelect(){
     S.campaigns.map(c=>'<option value="'+c.id+'"'+(c.id===S.current?' selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select>';
 }
 
+function stk(x){return x<0?'0 ('+fmt(x)+')':fmt(x)}
+function stkH(x){return x<0?'0 <span class="neg">('+fmt(x)+')</span>':fmt(x)}
+function stkT(pos,neg){return neg<0?fmt(pos)+' ('+fmt(neg)+')':fmt(pos)}
+function stkTH(pos,neg){return neg<0?fmt(pos)+' <span class="neg">('+fmt(neg)+')</span>':fmt(pos)}
+function stkX(x){return x<0?'0 ('+x+')':x}
+function stkXT(pos,neg){return neg<0?pos+' ('+neg+')':pos}
 function lastDate(f){let m='';f.records.forEach(function(r){if(r.fecha&&r.fecha>m)m=r.fecha});return m}
 function fincaCard(f){
   const t=totals(f);const ld=lastDate(f);
   const inner='<div class="nm">'+esc(f.name)+(f.done&&hasEnv(f)?'<span class="envtag">📦 Envases en finca</span>':'')+'</div>'+(f.owner?'<div class="vr">Propietario: '+esc(f.owner)+'</div>':'')+'<div class="vr">'+esc(f.variety||'Sin variedad')+' · '+f.records.length+' registros'+(f.done?' · Fin '+showDate(f.doneDate):'')+'</div>'+
     '<div class="stats"><div class="stat"><div class="l">Kilos totales</div><div class="v">'+fmt(t.kg,0)+'</div></div>'+
-    '<div class="stat stk"><div class="l">Stock cajas</div><div class="v">'+fmt(t.c)+'</div></div>'+
-    '<div class="stat stk"><div class="l">Stock palet</div><div class="v">'+fmt(t.p)+'</div></div></div>'+
+    '<div class="stat stk"><div class="l">Stock cajas</div><div class="v">'+stkH(t.c)+'</div></div>'+
+    '<div class="stat stk"><div class="l">Stock palet</div><div class="v">'+stkH(t.p)+'</div></div></div>'+
     '<div class="vr" style="margin-top:10px">Último registro: <b style="color:var(--ink)">'+(ld?showDate(ld):'sin registros')+'</b></div>';
   if(SEL.on){
     const on=!!SEL.ids[f.id];
@@ -586,8 +593,8 @@ function fincaView(f){
   h+='<section class="head"><h2 class="nm">'+esc(f.name)+'</h2>'+(f.owner?'<div class="vr">Propietario: '+esc(f.owner)+'</div>':'')+'<div class="vr">'+esc(f.variety||'Sin variedad')+'</div>'+(f.done?'<div class="vr">Recolectada el '+showDate(f.doneDate)+'</div>':'')+
      '<div class="kg">'+fmt(t.kg,0)+'<small>kg totales</small></div>'+
      '<div class="vr" style="margin-top:8px">Último registro: <b>'+(lastDate(f)?showDate(lastDate(f)):'sin registros')+'</b></div>'+
-     '<div class="two"><div><div class="l">Stock cajas finca</div><div class="v">'+fmt(t.c)+'</div></div>'+
-     '<div><div class="l">Stock palet finca</div><div class="v">'+fmt(t.p)+'</div></div></div></section>';
+     '<div class="two"><div><div class="l">Stock cajas finca</div><div class="v">'+stkH(t.c)+'</div></div>'+
+     '<div><div class="l">Stock palet finca</div><div class="v">'+stkH(t.p)+'</div></div></div></section>';
   h+='<div class="row"><button class="btn" style="flex:1" data-act="new-rec">Nuevo registro</button><button class="btn ghost" data-act="pdf-finca">PDF finca</button></div>';
   h+=f.done
     ? '<button class="btn ghost block" style="margin-top:10px" data-act="reopen-finca" data-id="'+f.id+'">Reabrir finca</button>'
@@ -669,18 +676,18 @@ function summaryView(){
   const c=camp(), envases=V.mode==='envases';
   let h='<div class="row" style="margin-bottom:12px">'+campSelect()+'<span class="spacer"></span><button class="btn" data-act="pdf-summary">Listado PDF</button></div>';
   if(!c.fincas.length) return h+'<div class="empty">No hay fincas en esta campaña.</div>';
-  const T={kg:0,c:0,p:0,last:''};
+  const T={kg:0,c:0,p:0,cn:0,pn:0,last:''};
   const rows=c.fincas.map(function(f){
-    const t=totals(f);T.kg+=t.kg;T.c+=t.c;T.p+=t.p;const ld=lastDate(f);if(ld>T.last)T.last=ld;
+    const t=totals(f);T.kg+=t.kg;T.c+=Math.max(0,t.c);T.p+=Math.max(0,t.p);T.cn+=Math.min(0,t.c);T.pn+=Math.min(0,t.p);const ld=lastDate(f);if(ld>T.last)T.last=ld;
     return envases
-      ? '<tr><td>'+esc(f.name)+(f.done?'<span class="tag">Recolectada</span>':'')+(t.c>0||t.p>0?'<span class="envtag">📦 En finca</span>':'')+'</td><td>'+esc(f.variety)+'</td><td class="s">'+fmt(t.c)+'</td><td class="s">'+fmt(t.p)+'</td></tr>'
+      ? '<tr><td>'+esc(f.name)+(f.done?'<span class="tag">Recolectada</span>':'')+(t.c>0||t.p>0?'<span class="envtag">📦 En finca</span>':'')+'</td><td>'+esc(f.variety)+'</td><td class="s">'+stkH(t.c)+'</td><td class="s">'+stkH(t.p)+'</td></tr>'
       : '<tr><td>'+esc(f.name)+(f.done?'<span class="tag">Recolectada</span>':'')+'</td><td>'+esc(f.variety)+'</td><td class="k">'+fmt(t.kg,0)+'</td><td>'+(ld?showDate(ld):'-')+'</td></tr>';
   }).join('');
   const head=envases
     ? '<th>Finca</th><th>Variedad</th><th>Stock cajas</th><th>Stock palet</th>'
     : '<th>Finca</th><th>Variedad</th><th>Kilos totales</th><th>Último registro</th>';
   const foot=envases
-    ? '<td colspan="2">Total campaña</td><td>'+fmt(T.c)+'</td><td>'+fmt(T.p)+'</td>'
+    ? '<td colspan="2">Total campaña</td><td>'+stkTH(T.c,T.cn)+'</td><td>'+stkTH(T.p,T.pn)+'</td>'
     : '<td colspan="2">Total campaña</td><td>'+fmt(T.kg,0)+'</td><td>'+(T.last?showDate(T.last):'')+'</td>';
   h+='<div class="tablewrap"><table style="min-width:0"><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody><tfoot><tr>'+foot+'</tr></tfoot></table></div>';
   return h;
